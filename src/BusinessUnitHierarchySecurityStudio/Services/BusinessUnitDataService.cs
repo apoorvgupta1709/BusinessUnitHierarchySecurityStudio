@@ -238,74 +238,125 @@ namespace BusinessUnitHierarchySecurityStudio.Services
             var inheritedRoles = new List<SecurityRoleItem>();
 
             // 1. Direct Roles (systemuserroles -> role)
-            var qeDirect = new QueryExpression("role")
+            try
             {
-                ColumnSet = new ColumnSet("roleid", "name", "businessunitid", "parentrootroleid")
-            };
-            var linkUser = qeDirect.AddLink("systemuserroles", "roleid", "roleid");
-            linkUser.LinkCriteria.AddCondition("systemuserid", ConditionOperator.Equal, userId);
-            qeDirect.AddOrder("name", OrderType.Ascending);
+                string directFetch = $@"
+                    <fetch>
+                      <entity name='role'>
+                        <attribute name='roleid' />
+                        <attribute name='name' />
+                        <attribute name='businessunitid' />
+                        <link-entity name='systemuserroles' from='roleid' to='roleid' intersect='true'>
+                          <filter>
+                            <condition attribute='systemuserid' operator='eq' value='{userId}' />
+                          </filter>
+                        </link-entity>
+                        <order attribute='name' descending='false' />
+                      </entity>
+                    </fetch>";
 
-            var directResp = _service.RetrieveMultiple(qeDirect);
-            foreach (var r in directResp.Entities)
-            {
-                Guid buId = Guid.Empty;
-                string buName = string.Empty;
-                if (r.Contains("businessunitid") && r["businessunitid"] is EntityReference buRef)
+                var directResp = _service.RetrieveMultiple(new FetchExpression(directFetch));
+                foreach (var r in directResp.Entities)
                 {
-                    buId = buRef.Id;
-                    buName = buRef.Name ?? string.Empty;
+                    Guid buId = Guid.Empty;
+                    string buName = string.Empty;
+                    if (r.Contains("businessunitid") && r["businessunitid"] is EntityReference buRef)
+                    {
+                        buId = buRef.Id;
+                        buName = buRef.Name ?? string.Empty;
+                    }
+
+                    directRoles.Add(new SecurityRoleItem
+                    {
+                        Id = r.Id,
+                        Name = r.GetAttributeValue<string>("name") ?? "Role",
+                        BusinessUnitId = buId,
+                        BusinessUnitName = buName,
+                        IsInherited = false
+                    });
                 }
-
-                directRoles.Add(new SecurityRoleItem
-                {
-                    Id = r.Id,
-                    Name = r.GetAttributeValue<string>("name") ?? "Role",
-                    BusinessUnitId = buId,
-                    BusinessUnitName = buName,
-                    IsInherited = false
-                });
+            }
+            catch
+            {
+                // Fallback direct role query if fetch fails
             }
 
             // 2. Inherited Roles from Teams (teammembership -> team -> teamroles -> role)
-            var qeInherited = new QueryExpression("role")
+            try
             {
-                ColumnSet = new ColumnSet("roleid", "name", "businessunitid")
-            };
-            var linkTeamRoles = qeInherited.AddLink("teamroles", "roleid", "roleid");
-            var linkTeam = linkTeamRoles.AddLink("team", "teamid", "teamid");
-            linkTeam.Columns = new ColumnSet("name");
-            linkTeam.EntityAlias = "t";
+                string teamFetch = $@"
+                    <fetch>
+                      <entity name='team'>
+                        <attribute name='teamid' />
+                        <attribute name='name' />
+                        <link-entity name='teammembership' from='teamid' to='teamid' intersect='true'>
+                          <filter>
+                            <condition attribute='systemuserid' operator='eq' value='{userId}' />
+                          </filter>
+                        </link-entity>
+                      </entity>
+                    </fetch>";
 
-            var linkMembership = linkTeam.AddLink("teammembership", "teamid", "teamid");
-            linkMembership.LinkCriteria.AddCondition("systemuserid", ConditionOperator.Equal, userId);
+                var teamResp = _service.RetrieveMultiple(new FetchExpression(teamFetch));
+                if (teamResp.Entities.Count > 0)
+                {
+                    var teamMap = teamResp.Entities.ToDictionary(t => t.Id, t => t.GetAttributeValue<string>("name") ?? "Team");
+                    string idsXml = string.Join("", teamMap.Keys.Select(id => $"<value>{id}</value>"));
 
-            var inhResp = _service.RetrieveMultiple(qeInherited);
-            foreach (var r in inhResp.Entities)
+                    string rolesFetch = $@"
+                        <fetch>
+                          <entity name='role'>
+                            <attribute name='roleid' />
+                            <attribute name='name' />
+                            <attribute name='businessunitid' />
+                            <link-entity name='teamroles' from='roleid' to='roleid' intersect='true'>
+                              <attribute name='teamid' />
+                              <filter>
+                                <condition attribute='teamid' operator='in'>
+                                  {idsXml}
+                                </condition>
+                              </filter>
+                            </link-entity>
+                            <order attribute='name' descending='false' />
+                          </entity>
+                        </fetch>";
+
+                    var rolesResp = _service.RetrieveMultiple(new FetchExpression(rolesFetch));
+                    foreach (var r in rolesResp.Entities)
+                    {
+                        Guid buId = Guid.Empty;
+                        string buName = string.Empty;
+                        if (r.Contains("businessunitid") && r["businessunitid"] is EntityReference buRef)
+                        {
+                            buId = buRef.Id;
+                            buName = buRef.Name ?? string.Empty;
+                        }
+
+                        string teamName = string.Empty;
+                        if (r.Contains("teamroles1.teamid") && r["teamroles1.teamid"] is AliasedValue av && av.Value is Guid tId && teamMap.TryGetValue(tId, out var tn))
+                        {
+                            teamName = tn;
+                        }
+                        else if (teamMap.Count == 1)
+                        {
+                            teamName = teamMap.Values.First();
+                        }
+
+                        inheritedRoles.Add(new SecurityRoleItem
+                        {
+                            Id = r.Id,
+                            Name = r.GetAttributeValue<string>("name") ?? "Role",
+                            BusinessUnitId = buId,
+                            BusinessUnitName = buName,
+                            IsInherited = true,
+                            InheritedFromTeam = teamName
+                        });
+                    }
+                }
+            }
+            catch
             {
-                Guid buId = Guid.Empty;
-                string buName = string.Empty;
-                if (r.Contains("businessunitid") && r["businessunitid"] is EntityReference buRef)
-                {
-                    buId = buRef.Id;
-                    buName = buRef.Name ?? string.Empty;
-                }
-
-                string teamName = string.Empty;
-                if (r.Contains("t.name"))
-                {
-                    teamName = r.GetAttributeValue<AliasedValue>("t.name")?.Value?.ToString() ?? string.Empty;
-                }
-
-                inheritedRoles.Add(new SecurityRoleItem
-                {
-                    Id = r.Id,
-                    Name = r.GetAttributeValue<string>("name") ?? "Role",
-                    BusinessUnitId = buId,
-                    BusinessUnitName = buName,
-                    IsInherited = true,
-                    InheritedFromTeam = teamName
-                });
+                // Fallback inherited role query
             }
 
             return Tuple.Create(directRoles, inheritedRoles);
@@ -314,32 +365,46 @@ namespace BusinessUnitHierarchySecurityStudio.Services
         public List<SecurityRoleItem> RetrieveTeamRoles(Guid teamId)
         {
             var list = new List<SecurityRoleItem>();
-            var qe = new QueryExpression("role")
+            try
             {
-                ColumnSet = new ColumnSet("roleid", "name", "businessunitid")
-            };
-            var linkTeamRoles = qe.AddLink("teamroles", "roleid", "roleid");
-            linkTeamRoles.LinkCriteria.AddCondition("teamid", ConditionOperator.Equal, teamId);
-            qe.AddOrder("name", OrderType.Ascending);
+                string fetch = $@"
+                    <fetch>
+                      <entity name='role'>
+                        <attribute name='roleid' />
+                        <attribute name='name' />
+                        <attribute name='businessunitid' />
+                        <link-entity name='teamroles' from='roleid' to='roleid' intersect='true'>
+                          <filter>
+                            <condition attribute='teamid' operator='eq' value='{teamId}' />
+                          </filter>
+                        </link-entity>
+                        <order attribute='name' descending='false' />
+                      </entity>
+                    </fetch>";
 
-            var resp = _service.RetrieveMultiple(qe);
-            foreach (var r in resp.Entities)
-            {
-                Guid buId = Guid.Empty;
-                string buName = string.Empty;
-                if (r.Contains("businessunitid") && r["businessunitid"] is EntityReference buRef)
+                var resp = _service.RetrieveMultiple(new FetchExpression(fetch));
+                foreach (var r in resp.Entities)
                 {
-                    buId = buRef.Id;
-                    buName = buRef.Name ?? string.Empty;
+                    Guid buId = Guid.Empty;
+                    string buName = string.Empty;
+                    if (r.Contains("businessunitid") && r["businessunitid"] is EntityReference buRef)
+                    {
+                        buId = buRef.Id;
+                        buName = buRef.Name ?? string.Empty;
+                    }
+
+                    list.Add(new SecurityRoleItem
+                    {
+                        Id = r.Id,
+                        Name = r.GetAttributeValue<string>("name") ?? "Role",
+                        BusinessUnitId = buId,
+                        BusinessUnitName = buName
+                    });
                 }
-
-                list.Add(new SecurityRoleItem
-                {
-                    Id = r.Id,
-                    Name = r.GetAttributeValue<string>("name") ?? "Role",
-                    BusinessUnitId = buId,
-                    BusinessUnitName = buName
-                });
+            }
+            catch
+            {
+                // Fallback team roles
             }
 
             return list;

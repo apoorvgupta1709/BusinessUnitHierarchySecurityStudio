@@ -26,6 +26,9 @@ namespace BusinessUnitHierarchySecurityStudio.UI
         private List<UserItem> _currentBUUsers = new List<UserItem>();
         private List<TeamItem> _currentBUTeams = new List<TeamItem>();
 
+        private bool _isBinding = false;
+        private bool _isLoadingHierarchy = false;
+
         public BusinessUnitHierarchyControl()
         {
             InitializeComponent();
@@ -37,8 +40,11 @@ namespace BusinessUnitHierarchySecurityStudio.UI
             if (newService != null)
             {
                 _dataService = new BusinessUnitDataService(newService);
-                lblStatus.Text = $"Connected to {detail?.ConnectionName ?? "Dataverse"}. Loading hierarchy...";
-                LoadHierarchyData();
+                lblStatus.Text = $"Connected to {detail?.ConnectionName ?? "Dataverse"}.";
+                if (!_isLoadingHierarchy && _allBUs.Count == 0)
+                {
+                    LoadHierarchyData();
+                }
             }
         }
 
@@ -47,12 +53,12 @@ namespace BusinessUnitHierarchySecurityStudio.UI
             SetupGrids();
             SetupFilters();
 
-            if (Service != null)
+            if (Service != null && _allBUs.Count == 0 && !_isLoadingHierarchy)
             {
                 _dataService = new BusinessUnitDataService(Service);
                 LoadHierarchyData();
             }
-            else
+            else if (Service == null)
             {
                 lblStatus.Text = "Please connect to Dataverse to explore Business Unit hierarchy.";
             }
@@ -116,8 +122,9 @@ namespace BusinessUnitHierarchySecurityStudio.UI
 
         private void LoadHierarchyData()
         {
-            if (_dataService == null) return;
+            if (_dataService == null || _isLoadingHierarchy) return;
 
+            _isLoadingHierarchy = true;
             progressBar.Visible = true;
             progressBar.Style = ProgressBarStyle.Marquee;
             lblStatus.Text = "Retrieving Business Units, Users, and Teams from Dataverse...";
@@ -145,6 +152,7 @@ namespace BusinessUnitHierarchySecurityStudio.UI
                 },
                 PostWorkCallBack = (args) =>
                 {
+                    _isLoadingHierarchy = false;
                     progressBar.Visible = false;
                     if (args.Error != null)
                     {
@@ -274,179 +282,247 @@ namespace BusinessUnitHierarchySecurityStudio.UI
             int userFilterIdx = cboUserFilter.SelectedIndex;
             int teamFilterIdx = cboTeamFilter.SelectedIndex;
 
-            // 1. Users Filter
-            var userQuery = _allUsers.Where(u => u.BusinessUnitId == _selectedBU.Id);
-
-            if (userFilterIdx == 1) // Interactive Licensed
+            try
             {
-                userQuery = userQuery.Where(u => u.Classification == UserClassification.Interactive && !u.IsDisabled);
+                _isBinding = true;
+
+                // 1. Users Filter
+                var userQuery = _allUsers.Where(u => u.BusinessUnitId == _selectedBU.Id);
+
+                if (userFilterIdx == 1) // Interactive Licensed
+                {
+                    userQuery = userQuery.Where(u => u.Classification == UserClassification.Interactive && !u.IsDisabled);
+                }
+                else if (userFilterIdx == 2) // Application / S2S
+                {
+                    userQuery = userQuery.Where(u => u.Classification == UserClassification.ApplicationUser);
+                }
+                else if (userFilterIdx == 3) // Active Users Only
+                {
+                    userQuery = userQuery.Where(u => !u.IsDisabled);
+                }
+                else if (userFilterIdx == 4) // Disabled Users Only
+                {
+                    userQuery = userQuery.Where(u => u.IsDisabled);
+                }
+
+                if (!string.IsNullOrEmpty(search))
+                {
+                    userQuery = userQuery.Where(u => u.FullName.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                     u.Email.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                     u.DomainName.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0);
+                }
+
+                _currentBUUsers = userQuery.ToList();
+                dgvUsers.DataSource = null;
+                dgvUsers.DataSource = _currentBUUsers;
+                lblUsersListTitle.Text = $"Users in {_selectedBU.Name} ({_currentBUUsers.Count})";
+
+                // 2. Teams Filter
+                var teamQuery = _allTeams.Where(t => t.BusinessUnitId == _selectedBU.Id);
+
+                if (teamFilterIdx == 1) teamQuery = teamQuery.Where(t => t.TeamType == 0); // Owner
+                else if (teamFilterIdx == 2) teamQuery = teamQuery.Where(t => t.TeamType == 1); // Access
+                else if (teamFilterIdx == 3) teamQuery = teamQuery.Where(t => t.TeamType == 2); // AAD Security
+                else if (teamFilterIdx == 4) teamQuery = teamQuery.Where(t => t.TeamType == 3); // AAD Office
+
+                if (!string.IsNullOrEmpty(search))
+                {
+                    teamQuery = teamQuery.Where(t => t.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                     t.AdministratorName.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0);
+                }
+
+                _currentBUTeams = teamQuery.ToList();
+                dgvTeams.DataSource = null;
+                dgvTeams.DataSource = _currentBUTeams;
+                lblTeamsListTitle.Text = $"Teams in {_selectedBU.Name} ({_currentBUTeams.Count})";
+
+                lstUserRoles.Items.Clear();
+                lstTeamRoles.Items.Clear();
             }
-            else if (userFilterIdx == 2) // Application / S2S
+            finally
             {
-                userQuery = userQuery.Where(u => u.Classification == UserClassification.ApplicationUser);
-            }
-            else if (userFilterIdx == 3) // Active Users Only
-            {
-                userQuery = userQuery.Where(u => !u.IsDisabled);
-            }
-            else if (userFilterIdx == 4) // Disabled Users Only
-            {
-                userQuery = userQuery.Where(u => u.IsDisabled);
+                _isBinding = false;
             }
 
-            if (!string.IsNullOrEmpty(search))
-            {
-                userQuery = userQuery.Where(u => u.FullName.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 u.Email.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 u.DomainName.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0);
-            }
-
-            _currentBUUsers = userQuery.ToList();
-            dgvUsers.DataSource = null;
-            dgvUsers.DataSource = _currentBUUsers;
-            lblUsersListTitle.Text = $"Users in {_selectedBU.Name} ({_currentBUUsers.Count})";
-
-            // 2. Teams Filter
-            var teamQuery = _allTeams.Where(t => t.BusinessUnitId == _selectedBU.Id);
-
-            if (teamFilterIdx == 1) teamQuery = teamQuery.Where(t => t.TeamType == 0); // Owner
-            else if (teamFilterIdx == 2) teamQuery = teamQuery.Where(t => t.TeamType == 1); // Access
-            else if (teamFilterIdx == 3) teamQuery = teamQuery.Where(t => t.TeamType == 2); // AAD Security
-            else if (teamFilterIdx == 4) teamQuery = teamQuery.Where(t => t.TeamType == 3); // AAD Office
-
-            if (!string.IsNullOrEmpty(search))
-            {
-                teamQuery = teamQuery.Where(t => t.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 t.AdministratorName.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0);
-            }
-
-            _currentBUTeams = teamQuery.ToList();
-            dgvTeams.DataSource = null;
-            dgvTeams.DataSource = _currentBUTeams;
-            lblTeamsListTitle.Text = $"Teams in {_selectedBU.Name} ({_currentBUTeams.Count})";
-
-            lstUserRoles.Items.Clear();
-            lstTeamRoles.Items.Clear();
+            // Inspect selected items without modal lockup
+            InspectCurrentSelectedUserRoles();
+            InspectCurrentSelectedTeamRoles();
         }
 
         private void dgvUsers_SelectionChanged(object sender, EventArgs e)
         {
-            if (dgvUsers.CurrentRow?.DataBoundItem is UserItem user && _dataService != null)
+            if (_isBinding) return;
+            InspectCurrentSelectedUserRoles();
+        }
+
+        private void InspectCurrentSelectedUserRoles()
+        {
+            if (_dataService == null) return;
+            if (dgvUsers.CurrentRow?.DataBoundItem is not UserItem user)
             {
                 lstUserRoles.Items.Clear();
-                lstUserRoles.Items.Add("Loading assigned roles...");
-
-                WorkAsync(new WorkAsyncInfo
-                {
-                    Message = $"Loading roles for {user.FullName}...",
-                    Work = (worker, args) =>
-                    {
-                        args.Result = _dataService.RetrieveUserRoles(user.Id);
-                    },
-                    PostWorkCallBack = (args) =>
-                    {
-                        lstUserRoles.Items.Clear();
-                        if (args.Error != null)
-                        {
-                            lstUserRoles.Items.Add($"Error: {args.Error.Message}");
-                            return;
-                        }
-
-                        var tuple = (Tuple<List<SecurityRoleItem>, List<SecurityRoleItem>>)args.Result;
-                        user.DirectRoles = tuple.Item1;
-                        user.InheritedTeamRoles = tuple.Item2;
-
-                        if (user.DirectRoles.Count == 0 && user.InheritedTeamRoles.Count == 0)
-                        {
-                            lstUserRoles.Items.Add("(No security roles assigned)");
-                            return;
-                        }
-
-                        if (user.DirectRoles.Count > 0)
-                        {
-                            lstUserRoles.Items.Add($"-- Direct Security Roles ({user.DirectRoles.Count}) --");
-                            foreach (var r in user.DirectRoles)
-                            {
-                                lstUserRoles.Items.Add($"  ✓ {r.Name}");
-                            }
-                        }
-
-                        if (user.InheritedTeamRoles.Count > 0)
-                        {
-                            lstUserRoles.Items.Add($"-- Inherited from Teams ({user.InheritedTeamRoles.Count}) --");
-                            foreach (var r in user.InheritedTeamRoles)
-                            {
-                                lstUserRoles.Items.Add($"  🛡 {r.Name} (Team: {r.InheritedFromTeam})");
-                            }
-                        }
-                    }
-                });
+                lstUserRoles.Items.Add("(No user selected)");
+                return;
             }
+
+            lstUserRoles.Items.Clear();
+            lstUserRoles.Items.Add($"Loading roles for {user.FullName}...");
+
+            Guid targetUserId = user.Id;
+
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                return _dataService.RetrieveUserRoles(targetUserId);
+            }).ContinueWith(t =>
+            {
+                if (this.IsDisposed) return;
+                try
+                {
+                    this.BeginInvoke(new Action(() =>
+                    {
+                        if (this.IsDisposed) return;
+                        if (dgvUsers.CurrentRow?.DataBoundItem is UserItem currentUser && currentUser.Id == targetUserId)
+                        {
+                            lstUserRoles.Items.Clear();
+                            if (t.IsFaulted)
+                            {
+                                lstUserRoles.Items.Add($"Error: {t.Exception?.InnerException?.Message ?? t.Exception?.Message}");
+                                return;
+                            }
+
+                            var tuple = t.Result;
+                            currentUser.DirectRoles = tuple.Item1;
+                            currentUser.InheritedTeamRoles = tuple.Item2;
+
+                            if (currentUser.DirectRoles.Count == 0 && currentUser.InheritedTeamRoles.Count == 0)
+                            {
+                                lstUserRoles.Items.Add("(No security roles assigned)");
+                                return;
+                            }
+
+                            if (currentUser.DirectRoles.Count > 0)
+                            {
+                                lstUserRoles.Items.Add($"-- Direct Security Roles ({currentUser.DirectRoles.Count}) --");
+                                foreach (var r in currentUser.DirectRoles)
+                                {
+                                    lstUserRoles.Items.Add($"  ✓ {r.Name}");
+                                }
+                            }
+
+                            if (currentUser.InheritedTeamRoles.Count > 0)
+                            {
+                                lstUserRoles.Items.Add($"-- Inherited from Teams ({currentUser.InheritedTeamRoles.Count}) --");
+                                foreach (var r in currentUser.InheritedTeamRoles)
+                                {
+                                    string teamSuffix = !string.IsNullOrEmpty(r.InheritedFromTeam) ? $" (Team: {r.InheritedFromTeam})" : "";
+                                    lstUserRoles.Items.Add($"  🛡 {r.Name}{teamSuffix}");
+                                }
+                            }
+                        }
+                    }));
+                }
+                catch { }
+            });
         }
 
         private void dgvTeams_SelectionChanged(object sender, EventArgs e)
         {
-            if (dgvTeams.CurrentRow?.DataBoundItem is TeamItem team && _dataService != null)
+            if (_isBinding) return;
+            InspectCurrentSelectedTeamRoles();
+        }
+
+        private void InspectCurrentSelectedTeamRoles()
+        {
+            if (_dataService == null) return;
+            if (dgvTeams.CurrentRow?.DataBoundItem is not TeamItem team)
             {
                 lstTeamRoles.Items.Clear();
-                lstTeamRoles.Items.Add("Loading team roles...");
-
-                WorkAsync(new WorkAsyncInfo
-                {
-                    Message = $"Loading roles for team {team.Name}...",
-                    Work = (worker, args) =>
-                    {
-                        args.Result = _dataService.RetrieveTeamRoles(team.Id);
-                    },
-                    PostWorkCallBack = (args) =>
-                    {
-                        lstTeamRoles.Items.Clear();
-                        if (args.Error != null)
-                        {
-                            lstTeamRoles.Items.Add($"Error: {args.Error.Message}");
-                            return;
-                        }
-
-                        var roles = (List<SecurityRoleItem>)args.Result;
-                        team.SecurityRoles = roles;
-
-                        if (roles.Count == 0)
-                        {
-                            lstTeamRoles.Items.Add("(No security roles assigned to this team)");
-                            return;
-                        }
-
-                        lstTeamRoles.Items.Add($"-- Team Roles ({roles.Count}) --");
-                        foreach (var r in roles)
-                        {
-                            lstTeamRoles.Items.Add($"  🛡 {r.Name}");
-                        }
-                    }
-                });
+                lstTeamRoles.Items.Add("(No team selected)");
+                return;
             }
+
+            lstTeamRoles.Items.Clear();
+            lstTeamRoles.Items.Add($"Loading roles for team {team.Name}...");
+
+            Guid targetTeamId = team.Id;
+
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                return _dataService.RetrieveTeamRoles(targetTeamId);
+            }).ContinueWith(t =>
+            {
+                if (this.IsDisposed) return;
+                try
+                {
+                    this.BeginInvoke(new Action(() =>
+                    {
+                        if (this.IsDisposed) return;
+                        if (dgvTeams.CurrentRow?.DataBoundItem is TeamItem currentTeam && currentTeam.Id == targetTeamId)
+                        {
+                            lstTeamRoles.Items.Clear();
+                            if (t.IsFaulted)
+                            {
+                                lstTeamRoles.Items.Add($"Error: {t.Exception?.InnerException?.Message ?? t.Exception?.Message}");
+                                return;
+                            }
+
+                            var roles = t.Result;
+                            currentTeam.SecurityRoles = roles;
+
+                            if (roles.Count == 0)
+                            {
+                                lstTeamRoles.Items.Add("(No security roles assigned to this team)");
+                                return;
+                            }
+
+                            lstTeamRoles.Items.Add($"-- Team Roles ({roles.Count}) --");
+                            foreach (var r in roles)
+                            {
+                                lstTeamRoles.Items.Add($"  🛡 {r.Name}");
+                            }
+                        }
+                    }));
+                }
+                catch { }
+            });
         }
 
         private void LoadBURoles(Guid buId)
         {
             if (_dataService == null) return;
 
-            WorkAsync(new WorkAsyncInfo
+            dgvBURoles.DataSource = null;
+            lblBURolesTitle.Text = $"Loading Security Roles for {_selectedBU?.Name ?? "BU"}...";
+
+            System.Threading.Tasks.Task.Run(() =>
             {
-                Message = "Loading BU security roles...",
-                Work = (worker, args) =>
+                return _dataService.RetrieveBusinessUnitRoles(buId);
+            }).ContinueWith(t =>
+            {
+                if (this.IsDisposed) return;
+                try
                 {
-                    args.Result = _dataService.RetrieveBusinessUnitRoles(buId);
-                },
-                PostWorkCallBack = (args) =>
-                {
-                    if (args.Error == null)
+                    this.BeginInvoke(new Action(() =>
                     {
-                        var roles = (List<SecurityRoleItem>)args.Result;
-                        dgvBURoles.DataSource = null;
-                        dgvBURoles.DataSource = roles;
-                        lblBURolesTitle.Text = $"Security Roles anchored to {_selectedBU?.Name ?? "BU"} ({roles.Count})";
-                    }
+                        if (this.IsDisposed) return;
+                        if (_selectedBU != null && _selectedBU.Id == buId)
+                        {
+                            if (!t.IsFaulted && t.Result != null)
+                            {
+                                var roles = t.Result;
+                                dgvBURoles.DataSource = null;
+                                dgvBURoles.DataSource = roles;
+                                lblBURolesTitle.Text = $"Security Roles anchored to {_selectedBU.Name} ({roles.Count})";
+                            }
+                            else
+                            {
+                                lblBURolesTitle.Text = $"Failed to load roles for {_selectedBU.Name}";
+                            }
+                        }
+                    }));
                 }
+                catch { }
             });
         }
 

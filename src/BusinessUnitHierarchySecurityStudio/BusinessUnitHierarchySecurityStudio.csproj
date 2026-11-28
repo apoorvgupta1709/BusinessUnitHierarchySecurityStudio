@@ -12,7 +12,7 @@
 
     <!-- NuGet Package Properties -->
     <PackageId>BusinessUnitHierarchySecurityStudio</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Title>BusinessUnit Hierarchy &amp; Security Studio for XrmToolBox</Title>
     <Authors>Apoorv Gupta</Authors>
     <Company>Apoorv Gupta</Company>
@@ -21,7 +21,7 @@
     <RepositoryUrl>https://github.com/apoorvgupta1709/BusinessUnitHierarchySecurityStudio</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>XrmToolBox;XrmToolBoxPlugin;Dynamics365;PowerApps;Dataverse;BusinessUnit;Hierarchy;SecurityRoles;Users;Teams;Governance;Audit;ReParent</PackageTags>
-    <PackageReleaseNotes>v1.0.0: Initial release of BusinessUnit Hierarchy &amp; Security Studio with interactive hierarchical tree explorer, user smart classification (interactive, app user, system), team categorization (Owner, Access, Entra ID Security/Office groups), direct/inherited security role matrix, BU data ownership footprint audit, safe re-parenting, and Excel export.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.0.1: Resolved background concurrency race condition, improved non-blocking role inspection for users and teams, and updated Dataverse intersect FetchXML queries.</PackageReleaseNotes>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
     <PackageReadmeFile>README.md</PackageReadmeFile>
