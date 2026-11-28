@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>BusinessUnitHierarchySecurityStudio</AssemblyName>
+    <RootNamespace>BusinessUnitHierarchySecurityStudio</RootNamespace>
+    <OutputType>Library</OutputType>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <UseWindowsForms>true</UseWindowsForms>
+
+    <!-- NuGet Package Properties -->
+    <PackageId>BusinessUnitHierarchySecurityStudio</PackageId>
+    <Version>1.0.0</Version>
+    <Title>BusinessUnit Hierarchy &amp; Security Studio for XrmToolBox</Title>
+    <Authors>Apoorv Gupta</Authors>
+    <Company>Apoorv Gupta</Company>
+    <Description>Enterprise-grade Business Unit hierarchy visualizer, user &amp; team security auditor, Entra ID (AAD) group team sync inspector, and safe BU re-parenting studio for Microsoft Dataverse &amp; Dynamics 365.</Description>
+    <PackageProjectUrl>https://github.com/apoorvgupta1709/BusinessUnitHierarchySecurityStudio</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/apoorvgupta1709/BusinessUnitHierarchySecurityStudio</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>XrmToolBox;XrmToolBoxPlugin;Dynamics365;PowerApps;Dataverse;BusinessUnit;Hierarchy;SecurityRoles;Users;Teams;Governance;Audit;ReParent</PackageTags>
+    <PackageReleaseNotes>v1.0.0: Initial release of BusinessUnit Hierarchy &amp; Security Studio with interactive hierarchical tree explorer, user smart classification (interactive, app user, system), team categorization (Owner, Access, Entra ID Security/Office groups), direct/inherited security role matrix, BU data ownership footprint audit, safe re-parenting, and Excel export.</PackageReleaseNotes>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+
+    <!-- Logo & Icon Specification (Dual Format for XrmToolBox Portal Compliance) -->
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageIconUrl>https://raw.githubusercontent.com/apoorvgupta1709/BusinessUnitHierarchySecurityStudio/main/icon.png</PackageIconUrl>
+
+    <!-- Package Layout Compliance for XrmToolBox Portal -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddPluginFilesToPackage</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CrmSdk.CoreAssemblies" Version="9.0.2.56" />
+    <PackageReference Include="XrmToolBoxPackage" Version="1.2023.10.67" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="icon.png" Pack="true" PackagePath="" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <Target Name="AddPluginFilesToPackage">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(TargetPath)">
+        <PackagePath>lib\net48\Plugins</PackagePath>
+      </TfmSpecificPackageFile>
+      <TfmSpecificPackageFile Include="$(TargetDir)$(TargetName).pdb" Condition="Exists('$(TargetDir)$(TargetName).pdb')">
+        <PackagePath>lib\net48\Plugins</PackagePath>
+      </TfmSpecificPackageFile>
+    </ItemGroup>
+  </Target>
+
+</Project>
